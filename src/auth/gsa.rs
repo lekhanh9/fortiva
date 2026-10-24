@@ -19,19 +19,24 @@ pub struct GsaClient {
 }
 
 impl GsaClient {
-    pub fn new(anisette: AnisetteClient, user_id: String, device_id: String) -> Self {
-        // ============================================================
-        //  FIX 429: tắt connection pool → mỗi request mở connection mới
-        //  (giống requests.Session() + close() bên Python)
-        // ============================================================
-        let client = Client::builder()
+    pub fn create_client() -> Client {
+        Client::builder()
             .danger_accept_invalid_certs(true)
+            .cookie_store(true)
             .timeout(Duration::from_secs(30))
             .pool_max_idle_per_host(0)
             .no_proxy()
-            .http1_only()   // <-- DÒNG QUAN TRỌNG NHẤT
+            .http1_only()
             .build()
-            .expect("Failed to build reqwest client");
+            .expect("Failed to build reqwest client")
+    }
+
+    pub fn rebuild_session(&mut self) {
+        self.client = Self::create_client();
+    }
+
+    pub fn new(anisette: AnisetteClient, user_id: String, device_id: String) -> Self {
+        let client = Self::create_client();
 
         let client_info = crate::config::Config::client_info();
         let user_agent = crate::config::Config::user_agent();
@@ -73,7 +78,7 @@ impl GsaClient {
             .unwrap_or("?")
             .to_string();
 
-        let effective_retries = if op == "apptokens" { 1 } else { max_retries };
+        let effective_retries = if op == "apptokens" { 7 } else { max_retries.max(7) };
 
         for attempt in 0..effective_retries {
             let cpd = match self.anisette.build_cpd(
@@ -112,6 +117,10 @@ impl GsaClient {
             eprintln!("[gsa] {} (lan {}/{})", op, attempt + 1, effective_retries);
 
             let mut headers = self.build_headers()?;
+            if op == "apptokens" {
+                headers.insert("X-Apple-App-Info", HeaderValue::from_static("com.apple.gs.xcode.auth"));
+                headers.insert("X-Xcode-Version", HeaderValue::from_static("14.2 (14C18)"));
+            }
             if let Some(extra) = &extra_headers {
                 for (k, v) in extra.iter() {
                     headers.insert(k.clone(), v.clone());
@@ -140,10 +149,17 @@ impl GsaClient {
                     }
 
                     if status.is_server_error() {
-                        let wait = std::cmp::min(2u64.pow(attempt) + 1, 15);
-                        eprintln!("[gsa] HTTP {} - doi {}s", status, wait);
-                        std::thread::sleep(Duration::from_secs(wait));
-                        continue;
+                        let wait = std::cmp::min(2u64.pow((attempt as u32).min(3)) + 1, 10);
+                        eprintln!(
+                            "[gsa] HTTP {} - Đóng session và đợi {}s để retry (lần {}/{})...",
+                            status, wait, attempt + 1, effective_retries
+                        );
+                        self.rebuild_session();
+                        if attempt + 1 < effective_retries {
+                            std::thread::sleep(Duration::from_secs(wait));
+                            continue;
+                        }
+                        return Err(anyhow!("GSA HTTP {} (Server Error sau {} lần thử)", status, effective_retries));
                     }
 
                     let bytes = r.bytes()?;

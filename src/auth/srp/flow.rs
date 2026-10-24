@@ -344,7 +344,7 @@ impl SrpFlow {
         params.insert("o".into(), Value::String("apptokens".into()));
 
         println!("[srp] Gui apptokens request...");
-        let resp = gsa.request(params, 1)
+        let resp = gsa.request(params, 7)
             .map_err(|e| {
                 eprintln!("[DBG-APPTOKEN] ❌ request failed: {}", e);
                 e

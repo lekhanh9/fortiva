@@ -263,10 +263,10 @@ class AppleAuth:
         return decryptor.update(ciphertext) + decryptor.finalize()
 
     # --- GSA ---
-    def gsa_request(self, parameters, max_retries=3):
-        # Apptokens: chi thu 1 lan
+    def gsa_request(self, parameters, max_retries=7):
+        # Retry len 7 lan dac biet khi lay apptokens
         if parameters.get("o") == "apptokens":
-            max_retries = 1
+            max_retries = 7
         op = parameters.get("o", "?")
         for attempt in range(max_retries):
             # Không làm mới Anisette giữa chừng để giữ nguyên OTP (X-Apple-I-MD) của session
@@ -318,8 +318,8 @@ class AppleAuth:
                     raise Exception("GSA 429")
 
                 if response.status_code >= 500 or response.headers.get("Content-Type", "").startswith("text/html"):
-                    wait = min(2 ** attempt + 1, 15)
-                    print("[gsa] HTTP " + str(response.status_code) + " - doi " + str(wait) + "s")
+                    wait = min(2 ** min(attempt, 3) + 1, 10)
+                    print(f"[gsa] HTTP {response.status_code} - Dong session va doi {wait}s truoc khi retry (lan {attempt + 1}/{max_retries})...")
                     time.sleep(wait)
                     continue
 
