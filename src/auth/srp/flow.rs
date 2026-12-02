@@ -11,9 +11,7 @@ use super::variant::SrpClient;
 use crate::auth::crypto::aes::{decrypt_cbc, decrypt_gcm};
 use crate::auth::gsa::GsaClient;
 use crate::auth::twofa::TwoFAHandler;
-use crate::constants::GSA_VALIDATE_URL;
 use crate::AuthResult;
-use reqwest::header::HeaderValue;
 use std::time::Duration;
 
 const APP_XCODE_AUTH: &str = "com.apple.gs.xcode.auth";
@@ -254,6 +252,8 @@ impl SrpFlow {
                     prompt_interactive_code(prompt)
                 };
 
+                twofa.set_client_info(&gsa.client_info, Some(&gsa.user_agent));
+
                 let twofa_ok = TwoFAHandler::handle_2fa(
                     twofa,
                     &mut gsa.anisette,
@@ -282,7 +282,19 @@ impl SrpFlow {
 
         let dsid = extract_string(&spd_data, &["adsid", "dsid"]);
 
-        let app_token = if let (Some(adsid), Some(c2), Some(sk), Some(idms)) = (
+        let spd_xcode_token = spd_data
+            .get("t")
+            .and_then(|v| v.as_dictionary())
+            .and_then(|d| d.get(APP_XCODE_AUTH))
+            .and_then(|v| v.as_dictionary())
+            .and_then(|d| d.get("token"))
+            .and_then(|v| v.as_string())
+            .map(|s| s.to_string());
+
+        let app_token = if let Some(tok) = spd_xcode_token {
+            println!("[srp] Da co san AppToken trong SPD");
+            Some(tok)
+        } else if let (Some(adsid), Some(c2), Some(sk), Some(idms)) = (
             extract_string(&spd_data, &["adsid"]),
             spd_data.get("c").cloned(),
             extract_data_flexible(&spd_data, "sk"),
@@ -363,6 +375,9 @@ impl SrpFlow {
 
         if ec == -22411 && allow_2fa {
             println!("\n[srp] 📱 Apple yêu cầu xác minh 2FA bước 2 (-22411) cho app token!");
+            let mac_ci = GsaClient::mac_client_info(&gsa.client_info);
+            let mac_ua = crate::constants::match_user_agent_for_client_info(&mac_ci);
+            twofa.set_client_info(&mac_ci, Some(&mac_ua));
             let input_func = |prompt: &str| -> String { prompt_interactive_code(prompt) };
             let ok = crate::auth::twofa::TrustedDeviceHandler.handle(
                 twofa,

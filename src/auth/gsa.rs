@@ -81,21 +81,12 @@ impl GsaClient {
         let effective_retries = if op == "apptokens" { 7 } else { max_retries.max(7) };
 
         for attempt in 0..effective_retries {
-            let mut effective_ci = if op == "apptokens" {
-                Self::mac_client_info(&self.client_info)
-            } else {
-                self.client_info.clone()
-            };
-            let effective_ua = if op == "apptokens" {
-                crate::constants::match_user_agent_for_client_info(&effective_ci)
-            } else {
-                self.user_agent.clone()
-            };
+            let mut resolved_ci = self.client_info.clone();
 
-            let cpd = match self.anisette.build_cpd(
+            let mut cpd = match self.anisette.build_cpd(
                 &self.user_id,
                 &mut self.device_id,
-                &mut effective_ci,
+                &mut resolved_ci,
                 false, // Giữ nguyên OTP Anisette của session, không làm mới giữa chừng
             ) {
                 Ok(v) => v,
@@ -105,6 +96,29 @@ impl GsaClient {
                     continue;
                 }
             };
+
+            if resolved_ci != self.client_info {
+                self.client_info = resolved_ci.clone();
+                if crate::config::Config::custom_client_info().is_none() {
+                    self.user_agent = crate::constants::match_user_agent_for_client_info(&self.client_info);
+                }
+            }
+
+            let effective_ci = if op == "apptokens" {
+                Self::mac_client_info(&self.client_info)
+            } else {
+                self.client_info.clone()
+            };
+            let effective_ua = if op == "apptokens" {
+                crate::constants::match_user_agent_for_client_info(&effective_ci)
+            } else {
+                self.user_agent.clone()
+            };
+            if op == "apptokens" {
+                if let Some(obj) = cpd.as_object_mut() {
+                    obj.insert("X-MMe-Client-Info".to_string(), serde_json::Value::String(effective_ci.clone()));
+                }
+            }
 
             let mut request_dict = Dictionary::new();
             request_dict.insert("cpd".into(), json_to_plist(&cpd));
@@ -252,7 +266,7 @@ impl GsaClient {
         Err(anyhow!("GSA request that bai sau {} lan", effective_retries))
     }
 
-    fn mac_client_info(raw_ci: &str) -> String {
+    pub fn mac_client_info(raw_ci: &str) -> String {
         let trimmed = raw_ci.trim();
         if trimmed.contains("<Mac") || trimmed.contains("Mac OS X;") {
             return trimmed.replace("<macOS;", "<Mac OS X;");

@@ -69,17 +69,22 @@ impl Config {
         config.save()
     }
 
-    pub fn client_info() -> String {
+    pub fn custom_client_info() -> Option<String> {
         if let Ok(ci) = std::env::var("FORTIVA_CLIENT_INFO") {
             let trimmed = ci.trim();
             if !trimmed.is_empty() {
-                return trimmed.to_string();
+                return Some(trimmed.to_string());
             }
         }
         Self::load()
             .ok()
             .and_then(|c| c.client_info)
-            .filter(|s| !s.trim().is_empty())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    }
+
+    pub fn client_info() -> String {
+        Self::custom_client_info()
             .unwrap_or_else(|| crate::constants::DEFAULT_CLIENT_INFO.to_string())
     }
 

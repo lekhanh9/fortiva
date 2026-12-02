@@ -129,10 +129,10 @@ impl AnisetteClient {
         if let Some(did) = anisette.get("X-Mme-Device-Id") {
             *device_id = did.clone();
         }
-        if client_info.trim().is_empty() {
+        if crate::config::Config::custom_client_info().is_none() || client_info.trim().is_empty() {
             if let Some(ci) = anisette.get("X-MMe-Client-Info") {
-                *client_info = fix_client_info(ci);
-            } else {
+                *client_info = fix_client_info(ci).replace("<macOS;", "<Mac OS X;");
+            } else if client_info.trim().is_empty() {
                 *client_info = crate::constants::DEFAULT_CLIENT_INFO.to_string();
             }
         }

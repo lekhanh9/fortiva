@@ -113,6 +113,9 @@ impl TwoFAHandler {
             "X-Apple-I-MD-RINFO",
             "X-Mme-Device-Id",
             "X-Apple-I-Client-Time",
+            "X-Apple-I-TimeZone",
+            "X-Apple-I-SRL-NO",
+            "X-Apple-Locale",
         ] {
             if let Some(v) = anisette_data.get(key) {
                 if let (Ok(name), Ok(value)) = (
