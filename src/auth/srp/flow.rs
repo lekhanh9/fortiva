@@ -226,7 +226,10 @@ impl SrpFlow {
 
         eprintln!("[DBG-AUTH] auth_type = {:?}", auth_type);
 
-        let is_already_sent = hsc == 409 || spd_status == Some(409);
+        let explicit_au = status_au.is_some()
+            || complete_resp.get("au").and_then(|v| v.as_string()).is_some()
+            || spd_data.get("au").and_then(|v| v.as_string()).is_some();
+        let is_already_sent = (hsc == 409 || spd_status == Some(409)) && !explicit_au;
 
         if let Some(au) = &auth_type {
             if au.contains("SecondaryAuth") || au == "secondaryAuth" || au == "trustedDeviceSecondaryAuth" || au == "smsSecondaryAuth" {
@@ -272,6 +275,7 @@ impl SrpFlow {
                 } else {
                     println!("[srp] ✅ Xác thực 2FA thành công! Tự động hoàn tất phiên trong nền...");
                     std::thread::sleep(std::time::Duration::from_secs(1));
+                    let _ = gsa.anisette.fetch(true);
                     return self.authenticate(gsa, twofa, apple_id, password, depth + 1);
                 }
             }
