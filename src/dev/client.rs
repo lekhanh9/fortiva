@@ -8,13 +8,13 @@ use std::time::{Duration, Instant};
 
 use crate::auth::error::{SessionExpiredError, is_session_expired_response};
 use crate::auth::anisette::AnisetteClient;
-use crate::constants::DEFAULT_CLIENT_INFO;
+use crate::auth::gsa::GsaClient;
 
 pub const BASE_URL_QH65B2: &str = "https://developerservices2.apple.com/services/QH65B2";
 pub const BASE_URL_V1: &str = "https://developerservices2.apple.com/services/v1";
 pub const CLIENT_ID: &str = "XABBG36SBA";
 pub const PROTOCOL_VERSION: &str = "QH65B2";
-pub const XCODE_VERSION: &str = "14.2 (14C18)";
+pub const XCODE_VERSION: &str = "27.0 (27A5218g)";
 
 #[derive(Debug, Clone)]
 pub struct DevError {
@@ -54,7 +54,7 @@ impl AnisetteCache {
                 }
             }
         }
-        let fresh = auth.fetch(true)?;
+        let fresh = auth.fetch(force)?;
         self.cached = Some(fresh.clone());
         self.cache_time = Some(Instant::now());
         Ok(fresh)
@@ -68,7 +68,8 @@ impl DeveloperClient {
             .timeout(Duration::from_secs(30))
             .build()?;
 
-        let client_info = Some(crate::config::Config::client_info());
+        let client_info = crate::config::Config::custom_client_info()
+            .map(|ci| GsaClient::mac_client_info(&ci));
 
         Ok(Self {
             dsid,
@@ -129,15 +130,19 @@ impl DeveloperClient {
         );
 
         let anisette = self.anisette_cache.get(auth, force_anisette)?;
-        let mut has_client_info = false;
+        let mut anisette_ci: Option<String> = None;
+        let mut has_i_locale = false;
+        let mut apple_locale: Option<String> = None;
         for (k, v) in anisette {
             if k.eq_ignore_ascii_case("x-mme-client-info") {
-                has_client_info = true;
-                let ci_to_use = self.client_info.as_deref().unwrap_or(&v);
-                if let Ok(value) = HeaderValue::from_str(ci_to_use) {
-                    headers.insert(reqwest::header::HeaderName::from_static("x-mme-client-info"), value);
-                }
+                anisette_ci = Some(v);
                 continue;
+            }
+            if k.eq_ignore_ascii_case("x-apple-i-locale") {
+                has_i_locale = true;
+            }
+            if k.eq_ignore_ascii_case("x-apple-locale") {
+                apple_locale = Some(v.clone());
             }
             if let (Ok(name), Ok(value)) = (
                 reqwest::header::HeaderName::from_bytes(k.as_bytes()),
@@ -147,10 +152,18 @@ impl DeveloperClient {
             }
         }
 
-        if !has_client_info {
-            let default_ci = self.client_info.as_deref().unwrap_or(DEFAULT_CLIENT_INFO);
-            if let Ok(val) = HeaderValue::from_str(default_ci) {
-                headers.insert("X-Mme-Client-Info", val);
+        let resolved_ci = self
+            .client_info
+            .as_deref()
+            .map(GsaClient::mac_client_info)
+            .unwrap_or_else(|| GsaClient::mac_client_info(anisette_ci.as_deref().unwrap_or("")));
+        if let Ok(val) = HeaderValue::from_str(&resolved_ci) {
+            headers.insert(reqwest::header::HeaderName::from_static("x-mme-client-info"), val);
+        }
+        if !has_i_locale {
+            let loc = apple_locale.as_deref().unwrap_or("en_US");
+            if let Ok(val) = HeaderValue::from_str(loc) {
+                headers.insert("X-Apple-I-Locale", val);
             }
         }
 
@@ -265,7 +278,7 @@ impl DeveloperClient {
         url: &str,
         query: &str,
     ) -> Result<serde_json::Value> {
-        let headers = self.auth_headers_json(auth, true)?;
+        let headers = self.auth_headers_json(auth, false)?;
 
         let resp = self
             .client

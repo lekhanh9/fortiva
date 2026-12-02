@@ -334,8 +334,8 @@ fn cmd_login_apple_id() -> Result<()> {
                             dsid.clone(),
                             token,
                         ) {
-                            let mut ani = AnisetteClient::new(None);
-                            match dev.list_teams(&mut ani) {
+                            dev.set_client_info(GsaClient::mac_client_info(&gsa.client_info));
+                            match dev.list_teams(&mut gsa.anisette) {
                                 Ok(teams) if !teams.is_empty() => {
                                     log::info(&format!("Tìm thấy {} Developer Team:", teams.len()));
                                     let mut selected_idx = 0;
@@ -394,8 +394,8 @@ fn cmd_login_apple_id() -> Result<()> {
                         log::info("Đang kiểm tra và chuẩn bị Developer Certificate...");
                         if let Ok(mut dev) = fortiva::dev::DeveloperClient::new(dsid.clone(), token) {
                             dev.set_team(tid.clone());
-                            let mut ani = AnisetteClient::new(None);
-                            match dev.ensure_certificate(&mut ani, "fortiva", &apple_id, tid) {
+                            dev.set_client_info(GsaClient::mac_client_info(&gsa.client_info));
+                            match dev.ensure_certificate(&mut gsa.anisette, "fortiva", &apple_id, tid) {
                                 Ok(bundle) => {
                                     log::success(&format!("✓ Chứng chỉ sẵn sàng (ID: {})", bundle.certificate_id.as_deref().unwrap_or("OK")));
                                 }

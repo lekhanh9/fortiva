@@ -227,8 +227,8 @@ pub fn sideload_full(
         result.dsid.clone().unwrap_or_default(),
         result.session_token.clone().unwrap_or_default(),
     )?;
-    let mut ani2 = AnisetteClient::new(None);
-    let teams = dev.list_teams(&mut ani2)?;
+    dev.set_client_info(GsaClient::mac_client_info(&gsa.client_info));
+    let teams = dev.list_teams(&mut gsa.anisette)?;
     let team_id = teams.first()
         .and_then(|t| t.get("teamId"))
         .and_then(|v| v.as_string())
