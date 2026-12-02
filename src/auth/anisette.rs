@@ -35,7 +35,7 @@ impl AnisetteClient {
     pub fn fetch(&mut self, force: bool) -> Result<HashMap<String, String>> {
         if !force {
             if let (Some(cached), Some(t)) = (&self.cached, self.cache_time) {
-                if t.elapsed() < Duration::from_secs(30) {
+                if t.elapsed() < Duration::from_secs(90) {
                     return Ok(cached.clone());
                 }
             }
@@ -138,6 +138,11 @@ impl AnisetteClient {
         }
 
         let meta = Self::get_meta_headers(user_id, device_id);
+        let rinfo_val: Value = anisette
+            .get("X-Apple-I-MD-RINFO")
+            .and_then(|s| s.trim().parse::<i64>().ok())
+            .map(Value::from)
+            .unwrap_or_else(|| Value::from(17106176_i64));
 
         let mut cpd = json!({
             "bootstrap": true,
@@ -145,13 +150,13 @@ impl AnisetteClient {
             "pbe": false,
             "prkgen": true,
             "svct": "iCloud",
-            "loc": "en_US",
-            "X-Apple-Locale": "en_US",
+            "loc": anisette.get("X-Apple-Locale").cloned().unwrap_or_else(|| "en_US".to_string()),
+            "X-Apple-Locale": anisette.get("X-Apple-Locale").cloned().unwrap_or_else(|| "en_US".to_string()),
             "X-Apple-I-MD": anisette.get("X-Apple-I-MD").cloned().unwrap_or_default(),
             "X-Apple-I-MD-M": anisette.get("X-Apple-I-MD-M").cloned().unwrap_or_default(),
             "X-Mme-Device-Id": anisette.get("X-Mme-Device-Id").cloned().unwrap_or_else(|| device_id.clone()),
             "X-Apple-I-MD-LU": anisette.get("X-Apple-I-MD-LU").cloned().unwrap_or_else(|| meta.get("X-Apple-I-MD-LU").cloned().unwrap_or_default()),
-            "X-Apple-I-MD-RINFO": anisette.get("X-Apple-I-MD-RINFO").cloned().unwrap_or_else(|| "17106176".to_string()),
+            "X-Apple-I-MD-RINFO": rinfo_val,
             "X-Apple-I-SRL-NO": anisette.get("X-Apple-I-SRL-NO").cloned().unwrap_or_else(|| "0".to_string()),
             "X-Apple-I-Client-Time": anisette.get("X-Apple-I-Client-Time").cloned().unwrap_or_else(|| meta.get("X-Apple-I-Client-Time").cloned().unwrap_or_default()),
             "X-Apple-I-TimeZone": anisette.get("X-Apple-I-TimeZone").cloned().unwrap_or_else(|| "UTC".to_string()),

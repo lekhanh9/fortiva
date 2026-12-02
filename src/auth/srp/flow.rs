@@ -275,7 +275,6 @@ impl SrpFlow {
                 } else {
                     println!("[srp] ✅ Xác thực 2FA thành công! Tự động hoàn tất phiên trong nền...");
                     std::thread::sleep(std::time::Duration::from_secs(1));
-                    let _ = gsa.anisette.fetch(true);
                     return self.authenticate(gsa, twofa, apple_id, password, depth + 1);
                 }
             }
@@ -363,114 +362,31 @@ impl SrpFlow {
             .unwrap_or(0);
 
         if ec == -22411 && allow_2fa {
-            println!("\n[srp] 📱 Apple đã gửi mã xác minh 2FA (-22411) tới thiết bị Apple của bạn!");
-            for attempt in 1..=3 {
-                let prompt = if attempt == 1 {
-                    "[2fa] Nhập mã 6 số hiển thị trên iPhone/iPad: "
-                } else {
-                    "[2fa] Nhập lại mã 6 số từ iPhone/iPad: "
-                };
-                let code = prompt_interactive_code(prompt);
-
-                if code.is_empty() || code.eq_ignore_ascii_case("cancel") || code.eq_ignore_ascii_case("q") {
-                    println!("[2fa] Đã hủy nhập mã 2FA.");
-                    break;
-                }
-
-                println!("[2fa] Đang gửi mã 2FA xác thực với Apple...");
-                let mut verify_headers = twofa.build_2fa_headers(
-                    &mut gsa.anisette,
+            println!("\n[srp] 📱 Apple yêu cầu xác minh 2FA bước 2 (-22411) cho app token!");
+            let input_func = |prompt: &str| -> String { prompt_interactive_code(prompt) };
+            let ok = crate::auth::twofa::TrustedDeviceHandler.handle(
+                twofa,
+                &mut gsa.anisette,
+                false,
+                adsid,
+                idms_token,
+                &gsa.user_id,
+                &gsa.device_id,
+                &input_func,
+            )?;
+            if ok {
+                println!("[2fa] ✅ Xác thực 2FA thành công! Đang lấy AppToken...");
+                std::thread::sleep(Duration::from_secs(1));
+                return self.fetch_app_token(
+                    gsa,
+                    twofa,
                     adsid,
+                    c,
                     idms_token,
-                    &gsa.user_id,
-                    &gsa.device_id,
-                )?;
-                verify_headers.insert(
-                    "security-code",
-                    HeaderValue::from_str(&code)?,
+                    sk,
+                    session_key,
+                    false,
                 );
-
-                let mut v_resp = twofa
-                    .client
-                    .post(GSA_VALIDATE_URL)
-                    .headers(verify_headers.clone())
-                    .body("")
-                    .timeout(Duration::from_secs(15))
-                    .send();
-
-                // Nếu POST không thành công, thử fallback GET theo chuẩn isideload
-                if let Ok(ref r) = v_resp {
-                    if !r.status().is_success() && r.status().as_u16() != 401 {
-                        if let Ok(get_resp) = twofa
-                            .client
-                            .get(GSA_VALIDATE_URL)
-                            .headers(verify_headers.clone())
-                            .timeout(Duration::from_secs(15))
-                            .send()
-                        {
-                            if get_resp.status().is_success() {
-                                v_resp = Ok(get_resp);
-                            }
-                        }
-                    }
-                }
-
-                match v_resp {
-                    Ok(r) => {
-                        let status = r.status();
-                        let bytes = r.bytes().unwrap_or_default();
-                        let parsed_plist = plist::from_bytes::<Value>(&bytes).ok();
-                        let ec = parsed_plist
-                            .as_ref()
-                            .and_then(|v| v.as_dictionary())
-                            .and_then(|d| d.get("Response").or_else(|| d.get("Status")))
-                            .and_then(|r| r.as_dictionary())
-                            .and_then(|d| d.get("Status").and_then(|s| s.as_dictionary()).or(Some(d)))
-                            .and_then(|d| d.get("ec"))
-                            .and_then(plist_integer)
-                            .unwrap_or(0);
-
-                        let em = parsed_plist
-                            .as_ref()
-                            .and_then(|v| v.as_dictionary())
-                            .and_then(|d| d.get("Response").or_else(|| d.get("Status")))
-                            .and_then(|r| r.as_dictionary())
-                            .and_then(|d| d.get("Status").and_then(|s| s.as_dictionary()).or(Some(d)))
-                            .and_then(|d| d.get("em"))
-                            .and_then(|v| v.as_string())
-                            .unwrap_or("");
-
-                        if ec == -21669 {
-                            println!("[2fa] ❌ Mã xác minh không chính xác (-21669). Vui lòng thử lại!");
-                            continue;
-                        }
-
-                        if status.is_success() || ec == 0 {
-                            println!("[2fa] ✅ Xác thực 2FA thành công! Đang lấy AppToken...");
-                            std::thread::sleep(Duration::from_secs(2));
-                            return self.fetch_app_token(
-                                gsa,
-                                twofa,
-                                adsid,
-                                c,
-                                idms_token,
-                                sk,
-                                session_key,
-                                false,
-                            );
-                        } else {
-                            if !em.is_empty() {
-                                eprintln!("[2fa] Xác thực 2FA thất bại: HTTP {} (ec={}, em={})", status, ec, em);
-                            } else {
-                                let body_preview = String::from_utf8_lossy(&bytes[..bytes.len().min(200)]);
-                                eprintln!("[2fa] Xác thực 2FA thất bại: HTTP {} - Body: {}", status, body_preview);
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        eprintln!("[2fa] Lỗi kết nối xác thực 2FA: {}", e);
-                    }
-                }
             }
         }
 

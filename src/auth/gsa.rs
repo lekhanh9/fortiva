@@ -81,10 +81,21 @@ impl GsaClient {
         let effective_retries = if op == "apptokens" { 7 } else { max_retries.max(7) };
 
         for attempt in 0..effective_retries {
+            let mut effective_ci = if op == "apptokens" {
+                Self::mac_client_info(&self.client_info)
+            } else {
+                self.client_info.clone()
+            };
+            let effective_ua = if op == "apptokens" {
+                crate::constants::match_user_agent_for_client_info(&effective_ci)
+            } else {
+                self.user_agent.clone()
+            };
+
             let cpd = match self.anisette.build_cpd(
                 &self.user_id,
                 &mut self.device_id,
-                &mut self.client_info,
+                &mut effective_ci,
                 false, // Giữ nguyên OTP Anisette của session, không làm mới giữa chừng
             ) {
                 Ok(v) => v,
@@ -116,10 +127,22 @@ impl GsaClient {
 
             eprintln!("[gsa] {} (lan {}/{})", op, attempt + 1, effective_retries);
 
-            let mut headers = self.build_headers()?;
+            let mut headers = self.build_headers_for(&effective_ci, &effective_ua)?;
+            if let Ok(ani) = self.anisette.fetch(false) {
+                if let Some(mdm) = ani.get("X-Apple-I-MD-M") {
+                    if let Ok(v) = HeaderValue::from_str(mdm) {
+                        headers.insert("X-Apple-I-MD-M", v);
+                    }
+                }
+                if let Some(did) = ani.get("X-Mme-Device-Id") {
+                    if let Ok(v) = HeaderValue::from_str(did) {
+                        headers.insert("X-Mme-Device-Id", v);
+                    }
+                }
+            }
             if op == "apptokens" {
                 headers.insert("X-Apple-App-Info", HeaderValue::from_static("com.apple.gs.xcode.auth"));
-                headers.insert("X-Xcode-Version", HeaderValue::from_static("14.2 (14C18)"));
+                headers.insert("X-Xcode-Version", HeaderValue::from_static("27.0 (27A5218g)"));
             }
             if let Some(extra) = &extra_headers {
                 for (k, v) in extra.iter() {
@@ -229,19 +252,27 @@ impl GsaClient {
         Err(anyhow!("GSA request that bai sau {} lan", effective_retries))
     }
 
-    fn build_headers(&mut self) -> Result<HeaderMap> {
+    fn mac_client_info(raw_ci: &str) -> String {
+        let trimmed = raw_ci.trim();
+        if trimmed.contains("<Mac") || trimmed.contains("Mac OS X;") {
+            return trimmed.replace("<macOS;", "<Mac OS X;");
+        }
+        "<MacBookPro18,1> <Mac OS X;14.5;23F79> <com.apple.AuthKit/1 (com.apple.akd/1.0)>".to_string()
+    }
+
+    fn build_headers_for(&self, client_info: &str, user_agent: &str) -> Result<HeaderMap> {
         let mut headers = HeaderMap::new();
 
-        headers.insert(CONTENT_TYPE, HeaderValue::from_static("text/x-xml-plist"));
-        headers.insert(ACCEPT, HeaderValue::from_static("*/*"));
-        headers.insert(USER_AGENT, HeaderValue::from_str(&self.user_agent)?);
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static("text/xml"));
+        headers.insert(ACCEPT, HeaderValue::from_static("text/x-xml-plist"));
+        headers.insert(USER_AGENT, HeaderValue::from_str(user_agent)?);
         headers.insert(
             "X-Mme-Client-Info",
-            HeaderValue::from_str(&self.client_info)?,
+            HeaderValue::from_str(client_info)?,
         );
         headers.insert(
             "X-MMe-Client-Info",
-            HeaderValue::from_str(&self.client_info)?,
+            HeaderValue::from_str(client_info)?,
         );
         headers.insert(
             reqwest::header::CONNECTION,

@@ -127,7 +127,7 @@ impl TrustedDeviceHandler {
                 continue;
             }
 
-            if status.is_success() || ec == 0 {
+            if status.is_success() && ec == 0 {
                 println!("[2fa] ✅ Xác thực 2FA thành công!");
                 return Ok(true);
             } else {
