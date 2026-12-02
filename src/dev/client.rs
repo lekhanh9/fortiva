@@ -42,6 +42,16 @@ impl AnisetteCache {
         Self { cached: None, cache_time: None }
     }
 
+    pub fn from_headers(headers: Option<&HashMap<String, String>>) -> Self {
+        match headers {
+            Some(h) if !h.is_empty() => Self {
+                cached: Some(h.clone()),
+                cache_time: Some(Instant::now()),
+            },
+            _ => Self::new(),
+        }
+    }
+
     pub fn get(
         &mut self,
         auth: &mut AnisetteClient,
@@ -49,7 +59,7 @@ impl AnisetteCache {
     ) -> Result<HashMap<String, String>> {
         if !force {
             if let (Some(c), Some(t)) = (&self.cached, self.cache_time) {
-                if t.elapsed() < Duration::from_secs(60) {
+                if t.elapsed() < Duration::from_secs(300) {
                     return Ok(c.clone());
                 }
             }
@@ -80,6 +90,18 @@ impl DeveloperClient {
             anisette_cache: AnisetteCache::new(),
             client_info,
         })
+    }
+
+    pub fn from_session(session: &crate::session::Session) -> Result<Self> {
+        let mut dev = Self::new(session.dsid.clone(), session.session_token.clone())?;
+        if let Some(tid) = &session.team_id {
+            dev.set_team(tid.clone());
+        }
+        if let Some(ci) = &session.client_info {
+            dev.set_client_info(GsaClient::mac_client_info(ci));
+        }
+        dev.anisette_cache = AnisetteCache::from_headers(session.anisette_headers.as_ref());
+        Ok(dev)
     }
 
     pub fn set_client_info(&mut self, client_info: String) {

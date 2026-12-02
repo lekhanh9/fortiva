@@ -22,6 +22,8 @@ pub struct Session {
     pub client_info: Option<String>,
     #[serde(default)]
     pub user_agent: Option<String>,
+    #[serde(default)]
+    pub anisette_headers: Option<std::collections::HashMap<String, String>>,
 }
 
 impl Session {
@@ -79,6 +81,9 @@ impl Session {
                         let team_name = val.get("team_name").and_then(|v| v.as_str()).map(|s| s.to_string());
                         let client_info = val.get("client_info").and_then(|v| v.as_str()).map(|s| s.to_string());
                         let user_agent = val.get("user_agent").and_then(|v| v.as_str()).map(|s| s.to_string());
+                        let anisette_headers = val
+                            .get("anisette_headers")
+                            .and_then(|v| serde_json::from_value::<std::collections::HashMap<String, String>>(v.clone()).ok());
                         let now_ts = now();
                         let sess = Session {
                             apple_id,
@@ -93,6 +98,7 @@ impl Session {
                             token_issued_at: now_ts,
                             client_info,
                             user_agent,
+                            anisette_headers,
                         };
                         let _ = sess.save();
                         return Ok(Some(sess));

@@ -25,14 +25,8 @@ pub fn sign_ipa_auto(
     println!();
 
     // 1. Setup DeveloperClient
-    let mut dev = DeveloperClient::new(
-        session.dsid.clone(),
-        session.session_token.clone(),
-    )?;
-    if let Some(tid) = &session.team_id {
-        dev.set_team(tid.clone());
-    }
-    let mut anisette = AnisetteClient::new(None);
+    let mut dev = DeveloperClient::from_session(session)?;
+    let mut anisette = AnisetteClient::from_session(session);
 
     // 2. Team ID
     let team_id = session.team_id.as_ref()
@@ -245,7 +239,7 @@ pub fn sideload_full(
         dsid: result.dsid.clone().unwrap_or_default(),
         session_token: result.session_token.clone().unwrap_or_default(),
         user_id,
-        device_id,
+        device_id: gsa.device_id.clone(),
         team_id: Some(team_id.clone()),
         team_name,
         created_at: crate::session::now(),
@@ -253,6 +247,7 @@ pub fn sideload_full(
         token_issued_at: crate::session::now(),
         client_info: Some(gsa.client_info.clone()),
         user_agent: Some(gsa.user_agent.clone()),
+        anisette_headers: gsa.anisette.cached_headers(),
     };
     session.save()?;
     println!("Login OK - Team: {}", team_id);

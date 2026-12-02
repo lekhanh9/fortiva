@@ -35,14 +35,8 @@ pub fn install_app_full(
 
     // 1. Setup DeveloperClient
     report(0.02, "Setup DeveloperClient");
-    let mut dev = DeveloperClient::new(
-        session.dsid.clone(),
-        session.session_token.clone(),
-    )?;
-    if let Some(tid) = &session.team_id {
-        dev.set_team(tid.clone());
-    }
-    let mut anisette = AnisetteClient::new(None);
+    let mut dev = DeveloperClient::from_session(session)?;
+    let mut anisette = AnisetteClient::from_session(session);
     let team_id = session
         .team_id
         .as_ref()

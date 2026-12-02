@@ -28,6 +28,19 @@ impl AnisetteClient {
         }
     }
 
+    pub fn from_session(session: &crate::session::Session) -> Self {
+        let mut client = Self::new(None);
+        if let Some(headers) = session.anisette_headers.as_ref().filter(|h| !h.is_empty()) {
+            client.cached = Some(headers.clone());
+            client.cache_time = Some(Instant::now());
+        }
+        client
+    }
+
+    pub fn cached_headers(&self) -> Option<HashMap<String, String>> {
+        self.cached.clone()
+    }
+
     pub fn url(&self) -> &str {
         &self.url
     }
@@ -35,7 +48,7 @@ impl AnisetteClient {
     pub fn fetch(&mut self, force: bool) -> Result<HashMap<String, String>> {
         if !force {
             if let (Some(cached), Some(t)) = (&self.cached, self.cache_time) {
-                if t.elapsed() < Duration::from_secs(90) {
+                if t.elapsed() < Duration::from_secs(300) {
                     return Ok(cached.clone());
                 }
             }

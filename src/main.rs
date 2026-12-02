@@ -315,7 +315,7 @@ fn cmd_login_apple_id() -> Result<()> {
                         dsid: dsid.clone(),
                         session_token: result.session_token.clone().unwrap_or_default(),
                         user_id: user_id.clone(),
-                        device_id: device_id.clone(),
+                        device_id: gsa.device_id.clone(),
                         team_id: None,
                         team_name: None,
                         created_at: fortiva::session::now(),
@@ -323,6 +323,7 @@ fn cmd_login_apple_id() -> Result<()> {
                         token_issued_at: fortiva::session::now(),   // ← MỚI
                         client_info: Some(gsa.client_info.clone()),
                         user_agent: Some(gsa.user_agent.clone()),
+                        anisette_headers: gsa.anisette.cached_headers(),
                     };
 
                     // === FETCH TEAM ID TU APPLE ===
@@ -378,6 +379,7 @@ fn cmd_login_apple_id() -> Result<()> {
                         }
                     }
 
+                    session.anisette_headers = gsa.anisette.cached_headers();
                     match session.save() {
                         Ok(()) => {
                             log::success(&format!("✓ Đã lưu session cho {}", apple_id));
@@ -389,14 +391,14 @@ fn cmd_login_apple_id() -> Result<()> {
                     }
 
                     // Tự động kiểm tra và chuẩn bị Developer Certificate (kiểu iLoader)
-                    if let (Some(token), Some(ref tid)) = (result.session_token.clone(), &session.team_id) {
+                    if let (Some(_token), Some(ref tid)) = (result.session_token.clone(), &session.team_id) {
                         println!();
                         log::info("Đang kiểm tra và chuẩn bị Developer Certificate...");
-                        if let Ok(mut dev) = fortiva::dev::DeveloperClient::new(dsid.clone(), token) {
-                            dev.set_team(tid.clone());
-                            dev.set_client_info(GsaClient::mac_client_info(&gsa.client_info));
+                        if let Ok(mut dev) = fortiva::dev::DeveloperClient::from_session(&session) {
                             match dev.ensure_certificate(&mut gsa.anisette, "fortiva", &apple_id, tid) {
                                 Ok(bundle) => {
+                                    session.anisette_headers = gsa.anisette.cached_headers();
+                                    let _ = session.save();
                                     log::success(&format!("✓ Chứng chỉ sẵn sàng (ID: {})", bundle.certificate_id.as_deref().unwrap_or("OK")));
                                 }
                                 Err(e) => {
@@ -662,20 +664,14 @@ fn sign_with_progress(
     pb.set_position(20);
     pb.set_message("Khởi tạo sideloader...");
 
-    let anisette = AnisetteClient::new(None);
     // Load session de dung token that
     let session = Session::load()?
         .ok_or_else(|| anyhow!("Chua login. Chay menu 1 truoc"))?;
     if session.is_expired() {
         return Err(anyhow!("Session het han. Login lai"));
     }
-    let mut dev = fortiva::dev::DeveloperClient::new(
-        session.dsid.clone(),
-        session.session_token.clone(),
-    )?;
-    if let Some(tid) = &session.team_id {
-        dev.set_team(tid.clone());
-    }
+    let anisette = AnisetteClient::from_session(&session);
+    let dev = fortiva::dev::DeveloperClient::from_session(&session)?;
     let work_dir = std::env::temp_dir().join("fortiva");
     std::fs::create_dir_all(&work_dir)?;
 
@@ -886,21 +882,15 @@ fn cmd_device_manager() -> Result<()> {
     log::header("QUẢN LÝ THIẾT BỊ");
 
     // Khởi tạo clients giống pattern của sign_with_progress
-    let mut auth = AnisetteClient::new(None);
-    auth.fetch(false).context("Anisette fetch thất bại")?;
-
     let session = Session::load()?
         .ok_or_else(|| anyhow!("Chua login. Chay menu 1 truoc"))?;
     if session.is_expired() {
         return Err(anyhow!("Session het han. Login lai"));
     }
-    let mut dev = fortiva::dev::DeveloperClient::new(
-        session.dsid.clone(),
-        session.session_token.clone(),
-    )?;
-    if let Some(tid) = &session.team_id {
-        dev.set_team(tid.clone());
-    }
+    let mut auth = AnisetteClient::from_session(&session);
+    auth.fetch(false).context("Anisette fetch thất bại")?;
+
+    let mut dev = fortiva::dev::DeveloperClient::from_session(&session)?;
 
     fortiva::tools::device_manager::list_devices(&mut dev, &mut auth)?;
 
@@ -916,21 +906,15 @@ fn cmd_revoke_certs() -> Result<()> {
     log::header("THU HỒI CHỨNG CHỈ");
 
     // Khởi tạo clients
-    let mut auth = AnisetteClient::new(None);
-    auth.fetch(false).context("Anisette fetch thất bại")?;
-
     let session = Session::load()?
         .ok_or_else(|| anyhow!("Chua login. Chay menu 1 truoc"))?;
     if session.is_expired() {
         return Err(anyhow!("Session het han. Login lai"));
     }
-    let mut dev = fortiva::dev::DeveloperClient::new(
-        session.dsid.clone(),
-        session.session_token.clone(),
-    )?;
-    if let Some(tid) = &session.team_id {
-        dev.set_team(tid.clone());
-    }
+    let mut auth = AnisetteClient::from_session(&session);
+    auth.fetch(false).context("Anisette fetch thất bại")?;
+
+    let mut dev = fortiva::dev::DeveloperClient::from_session(&session)?;
 
     // 1. Liệt kê certs hiện có
     let certs = fortiva::tools::cert_manager::list_certs(&mut dev, &mut auth)?;
